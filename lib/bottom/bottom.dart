@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:sapa/donasi/donasi.dart';
-import 'package:sapa/home/home.dart';
 import 'package:sapa/explore/explore.dart';
+import 'package:sapa/home/home.dart';
 import 'package:sapa/profile/profilesaya.dart';
 import 'package:sapa/request/request.dart';
 import 'package:sapa/theme/app_colors.dart';
@@ -14,19 +14,8 @@ class Bottom extends StatefulWidget {
 }
 
 class _BottomState extends State<Bottom> {
+  // INDEX TAB NAVIGASI BAWAH
   int _pindah = 0;
-
-  late final List<Widget> _page = [
-    const HomePage(),
-    const ExplorePage(),
-    const RequestPage(),
-    const ProfileSaya(),
-    DonasiPage(
-      onBack: () {
-        _pindahPage(0);
-      },
-    ),
-  ];
 
   void _pindahPage(int index) {
     setState(() {
@@ -34,33 +23,44 @@ class _BottomState extends State<Bottom> {
     });
   }
 
+  // BANGUN HALAMAN AKTIF AGAR DATA SELALU SEGAR SAAT PINDAH TAB
+  Widget _halamanAktif() {
+    switch (_pindah) {
+      case 0:
+        return const HomePage();
+      case 1:
+        return const ExplorePage();
+      case 2:
+        return const RequestPage();
+      case 3:
+        return const ProfileSaya();
+      case 4:
+        return DonasiPage(onBack: () => _pindahPage(0));
+      default:
+        return const HomePage();
+    }
+  }
+
   Widget _menu(IconData icon, String label, int index) {
+    final aktif = _pindah == index;
     return Expanded(
       child: InkWell(
-        onTap: () {
-          _pindahPage(index);
-        },
+        onTap: () => _pindahPage(index),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               icon,
-              color: _pindah == index
-                  ? AppColors.hijau
-                  : AppColors.hijau.withValues(alpha: 0.6),
+              color: aktif ? AppColors.hijau : AppColors.hijau.withValues(alpha: 0.6),
             ),
             const SizedBox(height: 4),
             Text(
               label,
               style: TextStyle(
                 fontSize: 10,
-                fontWeight: _pindah == index
-                    ? FontWeight.bold
-                    : FontWeight.normal,
-                color: _pindah == index
-                    ? AppColors.hijau
-                    : AppColors.hijau.withValues(alpha: 0.6),
+                fontWeight: aktif ? FontWeight.bold : FontWeight.normal,
+                color: aktif ? AppColors.hijau : AppColors.hijau.withValues(alpha: 0.6),
               ),
             ),
           ],
@@ -79,17 +79,12 @@ class _BottomState extends State<Bottom> {
             height: 50,
             child: FloatingActionButton(
               heroTag: 'tombolDonasi',
-              onPressed: () {
-                _pindahPage(4);
-              },
+              onPressed: () => _pindahPage(4),
               backgroundColor: AppColors.hijau,
               foregroundColor: Colors.white,
               elevation: 4,
               shape: const CircleBorder(),
-              child: const Icon(
-                Icons.redeem,
-                size: 28,
-              ),
+              child: const Icon(Icons.redeem, size: 28),
             ),
           ),
         ),
@@ -101,7 +96,7 @@ class _BottomState extends State<Bottom> {
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      body: _page[_pindah],
+      body: _halamanAktif(),
       bottomNavigationBar: _pindah == 4
           ? null
           : BottomAppBar(

@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:sapa/api.dart';
 import 'package:sapa/theme/app_colors.dart';
 
 class DonasiPage extends StatefulWidget {
@@ -10,49 +15,151 @@ class DonasiPage extends StatefulWidget {
 }
 
 class _DonasiPageState extends State<DonasiPage> {
-  TextEditingController namaController = TextEditingController(
-    text: 'Rice Cooker Mini 0.8L Maspion',
-  );
-  TextEditingController catatanController = TextEditingController(
-    text: 'Barang dibungkus dengan kardus',
-  );
+  // CONTROLLER FORM DONASI TANPA DATA PALSU DEFAULT
+  final TextEditingController namaController = TextEditingController();
+  final TextEditingController ceritaController = TextEditingController();
+  final TextEditingController catatanController = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
 
   int kategoriDipilih = 0;
-  int kondisiDipilih = 1;
+  int kondisiDipilih = 0;
 
   bool sore = true;
   bool akhirPekan = true;
   bool hariIni = false;
   bool titipPos = false;
-  bool setuju = true;
-  bool gambarBarang = true;
+  bool _loading = false;
 
-  List<String> kategori = ['Perlengkapan', 'Peralatan', 'Elektronik', 'Furniture', 'Alat Tulis'];
+  // FOTO BARANG KOSONG SAAT PERTAMA DIBUKA
+  XFile? _fileFoto;
+  Uint8List? _bytesFoto;
 
-  void tampilNotif(String pesan) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan)));
+  late String _lokasiKos;
+  late String _areaKampus;
+
+  final List<String> kategori = [
+    'Perlengkapan',
+    'Peralatan',
+    'Elektronik',
+    'Furniture',
+    'Alat Tulis',
+  ];
+
+  final List<String> daftarKondisi = [
+    'Sangat Baik',
+    'Layak Pakai',
+    'Cukup Baik',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _lokasiKos = Api.lokasiUser;
+    _areaKampus = 'Area Kampus ${Api.kampusUser}';
   }
 
+  @override
+  void dispose() {
+    namaController.dispose();
+    ceritaController.dispose();
+    catatanController.dispose();
+    super.dispose();
+  }
+
+  void tampilNotif(String pesan, {Color warna = AppColors.hijau}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(pesan), backgroundColor: warna),
+    );
+  }
+
+  // PILIH FOTO BARANG DARI FILE MANAGER / GALERI ATAU KAMERA
+  Future<void> _pilihFotoDonasi() async {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text(
+                  'Pilih Sumber Foto Barang',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.folder_open_outlined, color: AppColors.hijau),
+                title: const Text('Pilih dari Galeri / File Manager'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final img = await _picker.pickImage(
+                    source: ImageSource.gallery,
+                    maxWidth: 1200,
+                    imageQuality: 75,
+                  );
+                  if (img != null) {
+                    final bytes = await img.readAsBytes();
+                    if (mounted) {
+                      setState(() {
+                        _fileFoto = img;
+                        _bytesFoto = bytes;
+                      });
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.hijau),
+                title: const Text('Ambil Foto dari Kamera'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final img = await _picker.pickImage(
+                    source: ImageSource.camera,
+                    maxWidth: 1200,
+                    imageQuality: 75,
+                  );
+                  if (img != null) {
+                    final bytes = await img.readAsBytes();
+                    if (mounted) {
+                      setState(() {
+                        _fileFoto = img;
+                        _bytesFoto = bytes;
+                      });
+                    }
+                  }
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // KONFIRMASI HAPUS FOTO YANG SUDAH DIPILIH
   void konfirmasiHapus() {
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (ctx) {
         return AlertDialog(
           title: const Text('Hapus foto?'),
-          content: const Text('Foto ini akan dihapus dari donasi kamu.'),
+          content: const Text('Foto ini akan dihapus dari form donasi kamu.'),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-              },
+              onPressed: () => Navigator.pop(ctx),
               child: const Text('Batal'),
             ),
             TextButton(
               onPressed: () {
                 setState(() {
-                  gambarBarang = false;
+                  _fileFoto = null;
+                  _bytesFoto = null;
                 });
-                Navigator.pop(context);
+                Navigator.pop(ctx);
               },
               child: const Text('Hapus', style: TextStyle(color: Colors.red)),
             ),
@@ -60,6 +167,130 @@ class _DonasiPageState extends State<DonasiPage> {
         );
       },
     );
+  }
+
+  // DIALOG UBAH LOKASI SERAH TERIMA
+  void _ubahLokasiDialog() {
+    final lokCtrl = TextEditingController(text: _lokasiKos);
+    final kmpCtrl = TextEditingController(text: _areaKampus);
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Ubah Lokasi COD', style: TextStyle(fontSize: 16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: lokCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Lokasi Kos / Patokan',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: kmpCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Area Kampus Terdekat',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.hijau,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                setState(() {
+                  if (lokCtrl.text.trim().isNotEmpty) {
+                    _lokasiKos = lokCtrl.text.trim();
+                  }
+                  if (kmpCtrl.text.trim().isNotEmpty) {
+                    _areaKampus = kmpCtrl.text.trim();
+                  }
+                });
+                Navigator.pop(ctx);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // KIRIM DATA DONASI DAN FOTO KE BARANG/CREATE.PHP LALU KEMBALI KE BERANDA
+  Future<void> _kirimDonasi() async {
+    if (_bytesFoto == null || _fileFoto == null) {
+      tampilNotif('Silakan tambah minimal 1 foto barang terlebih dahulu!', warna: Colors.red);
+      return;
+    }
+    if (namaController.text.trim().isEmpty) {
+      tampilNotif('Nama barang wajib diisi!', warna: Colors.red);
+      return;
+    }
+
+    final List<String> waktuList = [];
+    if (sore) waktuList.add('Sore Hari');
+    if (akhirPekan) waktuList.add('Akhir Pekan');
+    if (hariIni) waktuList.add('Bisa Ambil Hari Ini');
+    if (titipPos) waktuList.add('Titip di Pos Satpam');
+
+    setState(() => _loading = true);
+    try {
+      final req = http.MultipartRequest(
+        'POST',
+        Uri.parse('${Api.baseUrl}/barang/create.php'),
+      );
+      req.fields['user_id'] = Api.userId;
+      req.fields['donatur'] = Api.namaUser;
+      req.fields['nama_barang'] = namaController.text.trim();
+      req.fields['kategori'] = kategori[kategoriDipilih];
+      req.fields['kondisi'] = daftarKondisi[kondisiDipilih];
+      req.fields['cerita'] = ceritaController.text.trim().isEmpty
+          ? 'Barang masih layak pakai dan siap dihibahkan gratis.'
+          : ceritaController.text.trim();
+      req.fields['lokasi'] = _lokasiKos;
+      req.fields['kampus'] = Api.kampusUser;
+      req.fields['jarak_km'] = '1.0';
+      req.fields['waktu_cod'] = waktuList.join(', ');
+      req.fields['catatan_cod'] = catatanController.text.trim();
+
+      req.files.add(
+        http.MultipartFile.fromBytes(
+          'image',
+          _bytesFoto!,
+          filename: _fileFoto!.name.isNotEmpty ? _fileFoto!.name : 'donasi.jpg',
+        ),
+      );
+
+      final streamed = await req.send();
+      final res = await http.Response.fromStream(streamed);
+      final hasil = jsonDecode(res.body);
+
+      if (!mounted) return;
+      if (hasil['sukses'] == true) {
+        tampilNotif(hasil['pesan'] ?? 'Donasi barang berhasil dibagikan!');
+        // KEMBALI OTOMATIS KE HALAMAN UTAMA (BERANDA)
+        widget.onBack();
+      } else {
+        tampilNotif(hasil['pesan'] ?? 'Gagal membagikan donasi', warna: Colors.red);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      tampilNotif('Gagal terhubung ke server Laragon', warna: Colors.red);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -79,11 +310,16 @@ class _DonasiPageState extends State<DonasiPage> {
         ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.of(context).viewInsets.bottom + 24,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ===== FOTO =====
+            // BAGIAN UPLOAD FOTO BARANG
             Row(
               children: [
                 const Icon(Icons.camera_alt_outlined),
@@ -94,10 +330,7 @@ class _DonasiPageState extends State<DonasiPage> {
                 ),
                 const Spacer(),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: AppColors.hijauTerang,
                     borderRadius: BorderRadius.circular(20),
@@ -112,13 +345,11 @@ class _DonasiPageState extends State<DonasiPage> {
             const SizedBox(height: 10),
 
             OutlinedButton.icon(
-              onPressed: () {
-                tampilNotif('Tambah foto detail');
-              },
+              onPressed: _pilihFotoDonasi,
               icon: const Icon(Icons.add, color: AppColors.hijau),
-              label: const Text(
-                'Tambah Foto',
-                style: TextStyle(color: AppColors.hijau),
+              label: Text(
+                _bytesFoto == null ? 'Tambah Foto' : 'Ganti Foto',
+                style: const TextStyle(color: AppColors.hijau),
               ),
               style: OutlinedButton.styleFrom(
                 side: const BorderSide(color: AppColors.hijau),
@@ -129,55 +360,65 @@ class _DonasiPageState extends State<DonasiPage> {
             ),
             const SizedBox(height: 10),
 
-            SizedBox(
-              height: 150,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: gambarBarang
-                        ? Stack(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: Image.asset(
-                                  'assets/images/magicom.jpeg',
-                                  width: double.infinity,
-                                  height: 150,
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
-                              Positioned(
-                                top: 0,
-                                right: 0,
-                                child: GestureDetector(
-                                  onTap: () {
-                                    konfirmasiHapus();
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.all(8),
-                                    color: Colors.transparent,
-                                    child: const CircleAvatar(
-                                      radius: 12,
-                                      backgroundColor: Colors.white,
-                                      child: Icon(
-                                        Icons.close,
-                                        size: 16,
-                                        color: Colors.red,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        : const SizedBox(),
+            // PREVIEW FOTO ATAU KOTAK KOSONG JIKA BELUM ADA FOTO
+            if (_bytesFoto != null)
+              SizedBox(
+                height: 170,
+                width: double.infinity,
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        _bytesFoto!,
+                        width: double.infinity,
+                        height: 170,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: GestureDetector(
+                        onTap: konfirmasiHapus,
+                        child: const CircleAvatar(
+                          radius: 14,
+                          backgroundColor: Colors.white,
+                          child: Icon(Icons.close, size: 18, color: Colors.red),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              GestureDetector(
+                onTap: _pilihFotoDonasi,
+                child: Container(
+                  height: 130,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: AppColors.latarInput,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.grey.shade300),
                   ),
-                ],
+                  child: const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.add_photo_alternate_outlined, size: 36, color: Colors.grey),
+                      SizedBox(height: 6),
+                      Text(
+                        'Belum ada foto dipilih\nKetuk untuk pilih dari Galeri / File Manager / Kamera',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
             const SizedBox(height: 12),
 
-            // ===== TIPS =====
+            // TIPS SERAH TERIMA
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -200,7 +441,7 @@ class _DonasiPageState extends State<DonasiPage> {
             ),
             const SizedBox(height: 20),
 
-            // ===== NAMA =====
+            // INPUT NAMA BARANG
             const Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -215,6 +456,28 @@ class _DonasiPageState extends State<DonasiPage> {
             TextField(
               controller: namaController,
               decoration: InputDecoration(
+                hintText: 'Contoh: Rice Cooker Mini 0.8L',
+                filled: true,
+                fillColor: AppColors.latarInput,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // INPUT CERITA / DESKRIPSI BARANG
+            const Text(
+              'Cerita / Deskripsi Barang',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: ceritaController,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Contoh: Masih berfungsi normal, dipakai 1 semester...',
                 filled: true,
                 fillColor: AppColors.latarInput,
                 border: OutlineInputBorder(
@@ -225,7 +488,7 @@ class _DonasiPageState extends State<DonasiPage> {
             ),
             const SizedBox(height: 20),
 
-            // ===== KATEGORI =====
+            // PILIHAN KATEGORI
             const Text(
               'Kategori Kebutuhan',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
@@ -237,29 +500,18 @@ class _DonasiPageState extends State<DonasiPage> {
                 children: [
                   for (int i = 0; i < kategori.length; i++)
                     GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          kategoriDipilih = i;
-                        });
-                      },
+                      onTap: () => setState(() => kategoriDipilih = i),
                       child: Container(
                         margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         decoration: BoxDecoration(
-                          color: kategoriDipilih == i
-                              ? AppColors.hijau
-                              : AppColors.latarInput,
+                          color: kategoriDipilih == i ? AppColors.hijau : AppColors.latarInput,
                           borderRadius: BorderRadius.circular(30),
                         ),
                         child: Text(
                           kategori[i],
                           style: TextStyle(
-                            color: kategoriDipilih == i
-                                ? Colors.white
-                                : Colors.black87,
+                            color: kategoriDipilih == i ? Colors.white : Colors.black87,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -270,7 +522,7 @@ class _DonasiPageState extends State<DonasiPage> {
             ),
             const SizedBox(height: 20),
 
-            // ===== KONDISI =====
+            // PILIHAN KONDISI FISIK
             const Text(
               'Kondisi Fisik & Fungsi',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
@@ -293,14 +545,16 @@ class _DonasiPageState extends State<DonasiPage> {
             ),
             const SizedBox(height: 20),
 
-            // ===== COD =====
+            // PREFERENSI COD
             const Row(
               children: [
                 Icon(Icons.location_on_outlined, color: AppColors.hijau),
                 SizedBox(width: 8),
-                Text(
-                  'Preferensi Serah-Terima (COD)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+                Expanded(
+                  child: Text(
+                    'Preferensi Serah-Terima (COD)',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                  ),
                 ),
               ],
             ),
@@ -320,27 +574,25 @@ class _DonasiPageState extends State<DonasiPage> {
                 children: [
                   const Icon(Icons.location_on_outlined),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Kukusan Teknik (Kutek), Dekat Lapangan',
+                          _lokasiKos,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontWeight: FontWeight.w600),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         Text(
-                          'Area Kampus UI Depok (~450m)',
-                          style: TextStyle(color: Colors.grey, fontSize: 12),
+                          _areaKampus,
+                          style: const TextStyle(color: Colors.grey, fontSize: 12),
                         ),
                       ],
                     ),
                   ),
                   ElevatedButton(
-                    onPressed: () {
-                      tampilNotif('Ubah lokasi diklik');
-                    },
+                    onPressed: _ubahLokasiDialog,
                     child: const Text('Ubah'),
                   ),
                 ],
@@ -364,11 +616,7 @@ class _DonasiPageState extends State<DonasiPage> {
                       style: TextStyle(fontSize: 12),
                     ),
                     value: sore,
-                    onChanged: (v) {
-                      setState(() {
-                        sore = v!;
-                      });
-                    },
+                    onChanged: (v) => setState(() => sore = v!),
                   ),
                 ),
                 Expanded(
@@ -381,11 +629,7 @@ class _DonasiPageState extends State<DonasiPage> {
                       style: TextStyle(fontSize: 12),
                     ),
                     value: akhirPekan,
-                    onChanged: (v) {
-                      setState(() {
-                        akhirPekan = v!;
-                      });
-                    },
+                    onChanged: (v) => setState(() => akhirPekan = v!),
                   ),
                 ),
               ],
@@ -402,11 +646,7 @@ class _DonasiPageState extends State<DonasiPage> {
                       style: TextStyle(fontSize: 12),
                     ),
                     value: hariIni,
-                    onChanged: (v) {
-                      setState(() {
-                        hariIni = v!;
-                      });
-                    },
+                    onChanged: (v) => setState(() => hariIni = v!),
                   ),
                 ),
                 Expanded(
@@ -419,11 +659,7 @@ class _DonasiPageState extends State<DonasiPage> {
                       style: TextStyle(fontSize: 12),
                     ),
                     value: titipPos,
-                    onChanged: (v) {
-                      setState(() {
-                        titipPos = v!;
-                      });
-                    },
+                    onChanged: (v) => setState(() => titipPos = v!),
                   ),
                 ),
               ],
@@ -438,6 +674,7 @@ class _DonasiPageState extends State<DonasiPage> {
             TextField(
               controller: catatanController,
               decoration: InputDecoration(
+                hintText: 'Contoh: Barang sudah dibungkus kardus rapi',
                 filled: true,
                 fillColor: AppColors.latarInput,
                 border: OutlineInputBorder(
@@ -448,6 +685,7 @@ class _DonasiPageState extends State<DonasiPage> {
             ),
             const SizedBox(height: 24),
 
+            // TOMBOL BAGIKAN DONASI BARANG
             SizedBox(
               width: double.infinity,
               height: 54,
@@ -458,13 +696,20 @@ class _DonasiPageState extends State<DonasiPage> {
                     borderRadius: BorderRadius.circular(30),
                   ),
                 ),
-                onPressed: () {
-                  tampilNotif('Donasi berhasil dibagikan');
-                },
-                icon: const Icon(Icons.rocket_launch, color: Colors.white),
-                label: const Text(
-                  'Bagikan Donasi Barang',
-                  style: TextStyle(
+                onPressed: _loading ? null : _kirimDonasi,
+                icon: _loading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Icon(Icons.rocket_launch, color: Colors.white),
+                label: Text(
+                  _loading ? 'Mengupload Donasi...' : 'Bagikan Donasi Barang',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
@@ -480,13 +725,9 @@ class _DonasiPageState extends State<DonasiPage> {
   }
 
   Widget kondisiItem(int index, String judul, String isi) {
-    bool dipilih = kondisiDipilih == index;
+    final dipilih = kondisiDipilih == index;
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          kondisiDipilih = index;
-        });
-      },
+      onTap: () => setState(() => kondisiDipilih = index),
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(12),

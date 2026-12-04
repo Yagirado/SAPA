@@ -1,7 +1,14 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:sapa/api.dart';
+import 'package:sapa/services/permintaan_service.dart';
 import 'package:sapa/theme/app_colors.dart';
 
 class DetailPage extends StatelessWidget {
+  final int barangId;
+  final ValueChanged<int> onOpenRequests;
   final String gambar;
   final String judul;
   final String lokasi;
@@ -12,6 +19,8 @@ class DetailPage extends StatelessWidget {
 
   const DetailPage({
     super.key,
+    required this.barangId,
+    required this.onOpenRequests,
     required this.gambar,
     required this.judul,
     required this.lokasi,
@@ -21,65 +30,224 @@ class DetailPage extends StatelessWidget {
     required this.donatur,
   });
 
-  void _tampilkanFormMinta(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          title: Text(
-            'Minta $judul',
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
-                Text(
-                  'Alasan Membutuhkan:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+  Future<void> _tampilkanFormMinta(BuildContext context) async {
+    final alasanCtrl = TextEditingController();
+    final waCtrl = TextEditingController(text: Api.waUser);
+    var sedangMengirim = false;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (dialogContext, setDialogState) => AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              title: Text(
+                'Minta $judul',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
                 ),
-                SizedBox(height: 6),
-                TextField(
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    hintText: 'Contoh: Butuh untuk masak di kosan...',
-                    border: OutlineInputBorder(),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Alasan Membutuhkan:',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    TextField(
+                      controller: alasanCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: 'Contoh: Butuh untuk masak di kosan...',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Nomor WhatsApp:',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: waCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        hintText: 'Contoh: 08123456789',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                  },
+                  child: const Text(
+                    'Batal',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.hijau,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: sedangMengirim
+                      ? null
+                      : () async {
+                          final alasan = alasanCtrl.text.trim();
+                          final noWa = waCtrl.text.trim();
+                          if (alasan.isEmpty || noWa.isEmpty) {
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Alasan dan Nomor WA wajib diisi!',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+
+                          setDialogState(() => sedangMengirim = true);
+                          try {
+                            final response = await http.post(
+                              Uri.parse('${Api.baseUrl}/permintaan/create.php'),
+                              body: {
+                                'user_id': Api.userId,
+                                'barang_id': barangId.toString(),
+                                'nama_barang': judul,
+                                'alasan': alasan,
+                                'no_wa': noWa,
+                              },
+                            );
+                            final hasil = jsonDecode(response.body);
+                            if (!context.mounted || !dialogContext.mounted) {
+                              return;
+                            }
+
+                            if (response.statusCode >= 200 &&
+                                response.statusCode < 300 &&
+                                hasil is Map &&
+                                hasil['sukses'] == true) {
+                              Navigator.pop(dialogContext);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    hasil['pesan']?.toString() ?? 'Permintaan berhasil dikirim. Cek tab Permintaan.',
+                                  ),
+                                  backgroundColor: AppColors.hijau,
+                                ),
+                              );
+                            } else {
+                              setDialogState(() => sedangMengirim = false);
+                              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    hasil is Map && hasil['pesan'] is String
+                                        ? hasil['pesan'] as String
+                                        : 'Gagal mengirim permintaan ke server',
+                                  ),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          } catch (_) {
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() => sedangMengirim = false);
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Gagal mengirim permintaan ke server',
+                                ),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        },
+                  child: Text(
+                    sedangMengirim ? 'Mengirim...' : 'Kirim Permintaan',
                   ),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-              },
-              child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+          );
+        },
+      );
+    } finally {
+      alasanCtrl.dispose();
+      waCtrl.dispose();
+    }
+  }
+
+  Future<void> _cekPermintaanDanMinta(BuildContext context) async {
+    var loadingDialogTerbuka = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(color: AppColors.hijau),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.hijau,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Permintaan berhasil diajukan!'),
-                    backgroundColor: AppColors.hijau,
-                  ),
-                );
-              },
-              child: const Text('Kirim Permintaan'),
-            ),
+            SizedBox(width: 16),
+            Text('Memeriksa permintaan...'),
           ],
-        );
-      },
+        ),
+      ),
     );
+
+    try {
+      final sudahDiminta = await sudahAdaPermintaanBarang(barangId);
+      if (!context.mounted) return;
+
+      Navigator.of(context, rootNavigator: true).pop();
+      loadingDialogTerbuka = false;
+
+      if (sudahDiminta) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Kamu sudah meminta barang ini. Permintaannya ditampilkan.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+        onOpenRequests(barangId);
+        return;
+      }
+
+      await _tampilkanFormMinta(context);
+    } catch (_) {
+      if (!context.mounted) return;
+      if (loadingDialogTerbuka) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal memeriksa permintaan. Coba lagi.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -101,12 +269,7 @@ class DetailPage extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
-              child: Image.asset(
-                gambar,
-                width: double.infinity,
-                height: 250,
-                fit: BoxFit.cover,
-              ),
+              child: gambarServer(gambar, lebar: double.infinity, tinggi: 250),
             ),
             const SizedBox(height: 16),
 
@@ -123,7 +286,11 @@ class DetailPage extends StatelessWidget {
               ),
               child: Text(
                 kondisi,
-                style: const TextStyle(fontSize: 11, color: AppColors.hijau, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.hijau,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -147,10 +314,7 @@ class DetailPage extends StatelessWidget {
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 6),
-            Text(
-              cerita,
-              style: const TextStyle(fontSize: 13, height: 1.5),
-            ),
+            Text(cerita, style: const TextStyle(fontSize: 13, height: 1.5)),
             const SizedBox(height: 16),
 
             const Text(
@@ -177,9 +341,11 @@ class DetailPage extends StatelessWidget {
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.hijau,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
-            onPressed: () => _tampilkanFormMinta(context),
+            onPressed: () => _cekPermintaanDanMinta(context),
             child: const Text('Saya Membutuhkan Ini'),
           ),
         ),

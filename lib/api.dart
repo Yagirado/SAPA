@@ -4,17 +4,28 @@ import 'package:flutter/material.dart';
 // KONFIGURASI SERVER LARAGON DAN SESI USER AKTIF
 class Api {
   static Map<String, dynamic>? userAktif;
+  static const _configuredBaseUrl = String.fromEnvironment('SAPA_API_BASE_URL');
 
   static String get baseUrl {
+    if (_configuredBaseUrl.isNotEmpty) {
+      return _configuredBaseUrl.replaceFirst(RegExp(r'/+$'), '');
+    }
+
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       // ALAMAT OTOMATIS ANDROID EMULATOR KE LOCALHOST LAPTOP
-      return 'http://10.0.2.2/sapa_api';
+      return 'http://10.0.2.2/sapa/backend/sapa_api';
     }
     // ALAMAT UNTUK CHROME ATAU WINDOWS DESKTOP
-    return 'http://localhost/sapa_api';
+    return 'http://localhost/sapa/backend/sapa_api';
   }
 
   static String get urlGambar => '$baseUrl/images';
+
+  static String urlGambarFile(String namaFile) =>
+      '$baseUrl/image.php?file=${Uri.encodeQueryComponent(namaFile)}';
+
+  static String urlFotoProfil(String namaFile) =>
+      '$baseUrl/profile_photo.php?file=${Uri.encodeQueryComponent(namaFile)}';
 
   // DATA USER LOGIN SAAT INI
   static String get userId => (userAktif?['id'] ?? 1).toString();
@@ -53,7 +64,7 @@ Widget gambarServer(String namaFile, {double lebar = 80, double tinggi = 80}) {
   }
 
   return Image.network(
-    '${Api.urlGambar}/$bersih',
+    Api.urlGambarFile(bersih),
     width: lebar,
     height: tinggi,
     fit: BoxFit.cover,

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:sapa/bottom/bottom.dart';
 import 'package:sapa/login/forgotpassword.dart';
 import 'package:sapa/login/identity.dart';
 import 'package:sapa/login/regist.dart';
+import 'package:sapa/services/sapa_api_service.dart';
+import 'package:sapa/services/session_service.dart';
 import 'package:sapa/theme/app_colors.dart';
 
 class Login extends StatefulWidget {
@@ -12,7 +15,17 @@ class Login extends StatefulWidget {
 }
 
 class _LoginState extends State<Login> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _passwordTersembunyi = true;
+  bool _sedangMasuk = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +91,9 @@ class _LoginState extends State<Login> {
                         ),
                         SizedBox(height: 6),
                         TextField(
+                          controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: AppColors.latarInput,
@@ -105,7 +120,10 @@ class _LoginState extends State<Login> {
                         ),
                         SizedBox(height: 6),
                         TextField(
+                          controller: _passwordController,
                           obscureText: _passwordTersembunyi,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _submitLogin(),
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: AppColors.latarInput,
@@ -183,22 +201,24 @@ class _LoginState extends State<Login> {
                                 vertical: 14,
                               ),
                             ),
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const Identity(),
-                                ),
-                              );
-                            },
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text('Masuk ke SAPA'),
-                                SizedBox(width: 6),
-                                Icon(Icons.arrow_forward),
-                              ],
-                            ),
+                            onPressed: _sedangMasuk ? null : _submitLogin,
+                            child: _sedangMasuk
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text('Masuk ke SAPA'),
+                                      SizedBox(width: 6),
+                                      Icon(Icons.arrow_forward),
+                                    ],
+                                  ),
                           ),
                         ),
 
@@ -338,5 +358,40 @@ class _LoginState extends State<Login> {
         ),
       ),
     );
+  }
+
+  Future<void> _submitLogin() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    if (email.isEmpty || password.isEmpty) {
+      _showMessage('Email dan kata sandi wajib diisi');
+      return;
+    }
+
+    setState(() => _sedangMasuk = true);
+    try {
+      final result = await sapaApi.login(email: email, password: password);
+      await sessionService.saveSession(result);
+      if (!mounted) return;
+
+      final nextPage = sessionService.needsIdentityCompletion
+          ? const Identity()
+          : const Bottom();
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => nextPage),
+        (_) => false,
+      );
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+    } catch (_) {
+      _showMessage('Login gagal. Periksa koneksi lalu coba lagi.');
+    } finally {
+      if (mounted) setState(() => _sedangMasuk = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 }

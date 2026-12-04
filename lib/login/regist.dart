@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:sapa/bottom/bottom.dart';
+import 'package:sapa/login/identity.dart';
+import 'package:sapa/services/sapa_api_service.dart';
+import 'package:sapa/services/session_service.dart';
 import 'package:sapa/theme/app_colors.dart';
 
 class Regist extends StatefulWidget {
@@ -19,6 +23,7 @@ class _RegistState extends State<Regist> {
   bool _passwordTersembunyi = true;
   bool _konfirmasiTersembunyi = true;
   bool _menyetujuiSyarat = false;
+  bool _sedangDaftar = false;
 
   @override
   void dispose() {
@@ -265,7 +270,7 @@ class _RegistState extends State<Regist> {
                       return null;
                     },
                   ),
-                  
+
                   const SizedBox(height: 12),
                   _label('Konfirmasi Kata Sandi'),
                   const SizedBox(height: 6),
@@ -335,8 +340,7 @@ class _RegistState extends State<Regist> {
                                 ),
                                 const TextSpan(text: ' serta '),
                                 TextSpan(
-                                  text:
-                                      'Panduan Etika Saling Menjaga SAPA',
+                                  text: 'Panduan Etika Saling Menjaga SAPA',
                                   style: TextStyle(
                                     color: AppColors.hijau,
                                     fontWeight: FontWeight.w700,
@@ -364,21 +368,32 @@ class _RegistState extends State<Regist> {
                         overlayColor: Colors.white.withValues(alpha: 0.16),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: _menyetujuiSyarat ? _submit : null,
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Buat Akun & Lanjut Verifikasi',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                      onPressed: _menyetujuiSyarat && !_sedangDaftar
+                          ? _submit
+                          : null,
+                      child: _sedangDaftar
+                          ? const SizedBox(
+                              width: 21,
+                              height: 21,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'Buat Akun & Lanjut Verifikasi',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                SizedBox(width: 8),
+                                Icon(Icons.arrow_forward, size: 18),
+                              ],
                             ),
-                          ),
-                          SizedBox(width: 8),
-                          Icon(Icons.arrow_forward, size: 18),
-                        ],
-                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -523,7 +538,7 @@ class _RegistState extends State<Regist> {
     );
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final valid = _formKey.currentState?.validate() ?? false;
     if (!valid) return;
 
@@ -536,9 +551,63 @@ class _RegistState extends State<Regist> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    final phoneDigits = _nomorController.text.replaceAll(RegExp(r'\D'), '');
+    final noWa = phoneDigits.startsWith('0') ? phoneDigits : '0$phoneDigits';
+
+    setState(() => _sedangDaftar = true);
+    var akunBerhasilDibuat = false;
+    try {
+      await sapaApi.register(
+        nama: _namaController.text.trim(),
+        email: _emailController.text.trim(),
+        noWa: noWa,
+        password: _passwordController.text,
+      );
+      akunBerhasilDibuat = true;
+      final loginResult = await sapaApi.login(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+      await sessionService.saveSession(loginResult);
+      if (!mounted) return;
+
+      final nextPage = sessionService.needsIdentityCompletion
+          ? const Identity()
+          : const Bottom();
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => nextPage),
+        (_) => false,
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (akunBerhasilDibuat) {
+        _kembaliKeLoginSetelahDaftar();
+      } else {
+        _showMessage(error.message);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      if (akunBerhasilDibuat) {
+        _kembaliKeLoginSetelahDaftar();
+      } else {
+        _showMessage('Pendaftaran gagal. Periksa koneksi lalu coba lagi.');
+      }
+    } finally {
+      if (mounted) setState(() => _sedangDaftar = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _kembaliKeLoginSetelahDaftar() {
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    messenger.showSnackBar(
       const SnackBar(
-        content: Text('Data valid. Proses verifikasi belum tersedia.'),
+        content: Text('Akun berhasil dibuat. Silakan masuk dengan akunmu.'),
       ),
     );
   }

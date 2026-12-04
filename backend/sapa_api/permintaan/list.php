@@ -20,9 +20,11 @@ if ($tipe === 'masuk') {
 } else {
     // PERMINTAAN SAYA (YANG DIAJUKAN USER INI)
     $sql = "SELECT p.id, p.barang_id, p.user_id, p.nama_barang, p.alasan, p.no_wa, p.status, p.created_at,
-            COALESCE(b.donatur, 'Pemilik Barang') AS nama_donatur
+            COALESCE(b.donatur, 'Pemilik Barang') AS nama_donatur,
+            CASE WHEN p.status = 'Disetujui' THEN pemilik.no_wa ELSE NULL END AS no_wa_pemilik
             FROM permintaan p
             LEFT JOIN barang b ON p.barang_id = b.id
+            LEFT JOIN users pemilik ON b.user_id = pemilik.id
             WHERE p.user_id = ?
             ORDER BY p.id DESC";
     $stmt = $db->prepare($sql);

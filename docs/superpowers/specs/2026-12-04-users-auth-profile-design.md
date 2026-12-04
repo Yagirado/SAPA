@@ -23,7 +23,7 @@ Add a shared helper for extracting and validating Bearer tokens. Expired or inva
 
 ## Endpoints
 
-All endpoints return JSON using the existing `sukses`, `pesan`, and `data` response vocabulary. The PHP API will continue using form fields for POST requests, matching current endpoints.
+All endpoints return JSON using the existing `sukses`, `pesan`, and `data` response vocabulary. Registration and login accept either JSON request bodies or form fields. Profile updates accept JSON or form fields when no photo is uploaded; photo uploads use `multipart/form-data` with the file field `foto` and may include profile fields in the same request.
 
 | Endpoint | Method | Access | Purpose |
 | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ All endpoints return JSON using the existing `sukses`, `pesan`, and `data` respo
 | `users/update.php` | POST | Bearer token | Update caller's profile and optional photo |
 | `users/delete.php` | POST | Bearer token | Delete caller's account |
 
-Registration requires a valid name, email, WhatsApp number, and password of at least eight characters. Duplicate email returns HTTP 409. Passwords are stored using PHP `password_hash`; login checks new hashes with `password_verify`. For existing seed accounts that contain plaintext passwords, a successful login verifies the legacy value and replaces it with a hash.
+Registration requires a valid name, email, WhatsApp number, and password of at least eight characters and no more than 72 bytes. Login also rejects passwords longer than 72 bytes using the same generic HTTP 401 response used for invalid credentials. Duplicate email returns HTTP 409. Passwords are stored using PHP `password_hash`; login checks new hashes with `password_verify`. For existing seed accounts that contain plaintext passwords, a successful login verifies the legacy value and replaces it with a hash using a byte-exact compare-and-set update. If another request changes the stored password before migration completes, login rereads the current value and authenticates only if the supplied password matches that current hash or exact legacy plaintext.
 
 Profile fields that may be updated are `nama`, `email`, `no_wa`, `nim`, `kampus`, `fakultas`, `prodi`, `angkatan`, and `area_kos`. Email remains unique. Role, password changes, and account IDs are not writable through this profile endpoint.
 
@@ -52,11 +52,11 @@ Deleting the authenticated account deletes the matching user row. Existing datab
 
 ## Database Changes
 
-Add `auth_tokens` to `backend/sapa_db.sql` with a primary key, user foreign key (`ON DELETE CASCADE`), unique token hash, expiry timestamp, and creation timestamp. Include the table in safe import/reset order. Existing `users` columns are sufficient.
+Add `auth_tokens` to `backend/sapa_db.sql` with a primary key, user foreign key (`ON DELETE CASCADE`), unique token hash, expiry timestamp, and creation timestamp. Include the table in safe import/reset order. Add the equivalent additive migration at `backend/migrations/001_create_auth_tokens.sql` for existing installs. Existing installs must run this migration; importing the full `backend/sapa_db.sql` resets application tables and is for fresh imports only. Existing `users` columns are sufficient.
 
 ## Flutter Contract
 
-The API contract will specify form fields and JSON response examples for register, login, profile read/update, and account deletion. The login response includes the raw token once and a profile object without password data. Flutter stores the token for the active session and sends it in the authorization header on protected calls. Connecting widgets and adding token persistence are outside this backend implementation scope.
+The API contract will specify JSON and form request examples for register and login, JSON/form profile updates, and multipart photo upload, alongside JSON responses for register, login, profile read/update, and account deletion. The login response includes the raw token once and a profile object without password data. Flutter stores the token for the active session and sends it in the authorization header on protected calls. Connecting widgets and adding token persistence are outside this backend implementation scope.
 
 ## Verification
 

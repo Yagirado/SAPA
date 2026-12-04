@@ -1,9 +1,19 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:sapa/api.dart';
 import 'package:sapa/bottom/bottom.dart';
+import 'package:sapa/login/login.dart';
+import 'package:sapa/services/sapa_api_service.dart';
+import 'package:sapa/services/session_service.dart';
 import 'package:sapa/theme/app_colors.dart';
+import 'package:sapa/widgets/profile_avatar.dart';
 
 class Identity extends StatefulWidget {
-  const Identity({super.key});
+  const Identity({super.key, this.editMode = false});
+
+  final bool editMode;
 
   @override
   State<Identity> createState() => _IdentityState();
@@ -12,11 +22,33 @@ class Identity extends StatefulWidget {
 class _IdentityState extends State<Identity> {
   final _formKey = GlobalKey<FormState>();
   final _namaController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _noWaController = TextEditingController();
   final _fakultasController = TextEditingController();
   final _programStudiController = TextEditingController();
   final _nimController = TextEditingController();
   final _areaKosController = TextEditingController();
   String? _tahunMasuk;
+  String _kampusValue = '';
+  XFile? _fotoTerpilih;
+  Uint8List? _fotoPreview;
+  bool _sedangMenyimpan = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final user = Api.userAktif ?? const <String, dynamic>{};
+    _namaController.text = (user['nama'] ?? '').toString();
+    _emailController.text = (user['email'] ?? '').toString();
+    _noWaController.text = (user['no_wa'] ?? '').toString();
+    _kampusValue = (user['kampus'] ?? '').toString();
+    _fakultasController.text = (user['fakultas'] ?? '').toString();
+    _programStudiController.text = (user['prodi'] ?? '').toString();
+    _nimController.text = (user['nim'] ?? '').toString();
+    _areaKosController.text = (user['area_kos'] ?? '').toString();
+    final angkatan = (user['angkatan'] ?? '').toString();
+    if (_tahunMasukOptions.contains(angkatan)) _tahunMasuk = angkatan;
+  }
 
   static const _kampus = [
     'Universitas Indonesia (UI) - Depok',
@@ -42,6 +74,8 @@ class _IdentityState extends State<Identity> {
   @override
   void dispose() {
     _namaController.dispose();
+    _emailController.dispose();
+    _noWaController.dispose();
     _fakultasController.dispose();
     _programStudiController.dispose();
     _nimController.dispose();
@@ -76,9 +110,11 @@ class _IdentityState extends State<Identity> {
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
                       const SizedBox(width: 4),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Lengkapi Identitas Mahasiswa ',
+                          widget.editMode
+                              ? 'Edit Profil Mahasiswa'
+                              : 'Lengkapi Identitas Mahasiswa',
                           style: TextStyle(
                             fontSize: 18,
                             height: 1.25,
@@ -113,11 +149,14 @@ class _IdentityState extends State<Identity> {
                               Stack(
                                 clipBehavior: Clip.none,
                                 children: [
-                                  CircleAvatar(
-                                    radius: 39,
-                                    backgroundColor: const Color(0xFFEAF1EC),
-                                    backgroundImage:
-                                        const AssetImage('assets/images/fahri.png'),
+                                  GestureDetector(
+                                    onTap: _pilihFoto,
+                                    child: ProfileAvatar(
+                                      foto: Api.userAktif?['foto']?.toString(),
+                                      preview: _fotoPreview,
+                                      size: 78,
+                                      showDefaultPhoto: false,
+                                    ),
                                   ),
                                   Positioned(
                                     right: -2,
@@ -139,8 +178,10 @@ class _IdentityState extends State<Identity> {
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              const Text(
-                                'Foto Profil Mahasiswa',
+                              Text(
+                                _fotoTerpilih == null
+                                    ? 'Foto Profil Mahasiswa · ketuk untuk mengubah'
+                                    : 'Foto baru siap diunggah',
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,
@@ -156,7 +197,45 @@ class _IdentityState extends State<Identity> {
                           controller: _namaController,
                           hint: 'cth: Andi Pratama',
                           icon: Icons.badge_outlined,
-                          validator: (value) => _required(value, 'Nama lengkap'),
+                          validator: (value) =>
+                              _required(value, 'Nama lengkap'),
+                        ),
+                        const SizedBox(height: 12),
+                        _label('Email Aktif'),
+                        const SizedBox(height: 6),
+                        _textField(
+                          controller: _emailController,
+                          hint: 'nama@kampus.ac.id',
+                          icon: Icons.alternate_email,
+                          keyboardType: TextInputType.emailAddress,
+                          validator: (value) {
+                            final email = value?.trim() ?? '';
+                            if (email.isEmpty) return 'Email wajib diisi';
+                            if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                .hasMatch(email)) {
+                              return 'Masukkan email yang valid';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        _label('Nomor WhatsApp Aktif'),
+                        const SizedBox(height: 6),
+                        _textField(
+                          controller: _noWaController,
+                          hint: '08xxxxxxxxxx',
+                          icon: Icons.phone_android_outlined,
+                          keyboardType: TextInputType.phone,
+                          validator: (value) {
+                            final digits = (value ?? '').replaceAll(
+                              RegExp(r'\D'),
+                              '',
+                            );
+                            if (digits.length < 9) {
+                              return 'Masukkan nomor WhatsApp yang valid';
+                            }
+                            return null;
+                          },
                         ),
                         const SizedBox(height: 12),
                         _label('Perguruan Tinggi / Kampus'),
@@ -178,7 +257,8 @@ class _IdentityState extends State<Identity> {
                           controller: _programStudiController,
                           hint: 'cth: Teknik Komputer',
                           icon: Icons.menu_book_outlined,
-                          validator: (value) => _required(value, 'Program studi'),
+                          validator: (value) =>
+                              _required(value, 'Program studi'),
                         ),
                         const SizedBox(height: 12),
                         _label('Nomor Induk Mahasiswa (NIM)'),
@@ -199,7 +279,8 @@ class _IdentityState extends State<Identity> {
                           hint: 'Pilih tahun masuk',
                           icon: Icons.calendar_today_outlined,
                           validator: (value) => _required(value, 'Tahun masuk'),
-                          onChanged: (value) => setState(() => _tahunMasuk = value),
+                          onChanged: (value) =>
+                              setState(() => _tahunMasuk = value),
                         ),
                         const SizedBox(height: 12),
                         _label('Area Kos Mahasiswa'),
@@ -272,18 +353,31 @@ class _IdentityState extends State<Identity> {
                               foregroundColor: Colors.white,
                               shape: const StadiumBorder(),
                             ),
-                            onPressed: _submit,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Simpan & Lanjutkan ke SAPA',
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                                SizedBox(width: 8),
-                                Icon(Icons.arrow_forward, size: 18),
-                              ],
-                            ),
+                            onPressed: _sedangMenyimpan ? null : _submit,
+                            child: _sedangMenyimpan
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        widget.editMode
+                                            ? 'Simpan Perubahan'
+                                            : 'Simpan & Lanjutkan ke SAPA',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Icon(Icons.arrow_forward, size: 18),
+                                    ],
+                                  ),
                           ),
                         ),
                       ],
@@ -306,9 +400,13 @@ class _IdentityState extends State<Identity> {
         return _kampus.where((campus) => campus.toLowerCase().contains(query));
       },
       fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+        if (controller.text.isEmpty && _kampusValue.isNotEmpty) {
+          controller.text = _kampusValue;
+        }
         return TextFormField(
           controller: controller,
           focusNode: focusNode,
+          onChanged: (value) => _kampusValue = value,
           textInputAction: TextInputAction.next,
           onFieldSubmitted: (_) => onFieldSubmitted(),
           validator: (value) => _required(value, 'Perguruan tinggi / kampus'),
@@ -320,6 +418,7 @@ class _IdentityState extends State<Identity> {
           ),
         );
       },
+      onSelected: (value) => _kampusValue = value,
     );
   }
 
@@ -411,7 +510,10 @@ class _IdentityState extends State<Identity> {
         text: '$label ',
         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
         children: const [
-          TextSpan(text: '*', style: TextStyle(color: Colors.red)),
+          TextSpan(
+            text: '*',
+            style: TextStyle(color: Colors.red),
+          ),
         ],
       ),
     );
@@ -422,12 +524,101 @@ class _IdentityState extends State<Identity> {
     return null;
   }
 
-  void _submit() {
+  Future<void> _pilihFoto() async {
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 1400,
+      );
+      if (file == null || !mounted) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _fotoTerpilih = file;
+        _fotoPreview = bytes;
+      });
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Foto tidak dapat dibuka. Coba pilih foto lain.');
+      }
+    }
+  }
+
+  Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) => const Bottom(),
-      ),
-    );
+    String? token;
+    try {
+      token = await sessionService.readToken();
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.isEmpty) {
+      try {
+        await sessionService.clearSession();
+      } catch (_) {}
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute<void>(builder: (_) => const Login()),
+          (_) => false,
+        );
+      }
+      return;
+    }
+
+    final fields = <String, String>{
+      'nama': _namaController.text.trim(),
+      'email': _emailController.text.trim(),
+      'no_wa': _noWaController.text.trim(),
+      'kampus': _kampusValue.trim(),
+      'fakultas': _fakultasController.text.trim(),
+      'prodi': _programStudiController.text.trim(),
+      'nim': _nimController.text.trim(),
+      'angkatan': _tahunMasuk ?? '',
+      'area_kos': _areaKosController.text.trim(),
+    };
+
+    setState(() => _sedangMenyimpan = true);
+    try {
+      final user = await sapaApi.updateProfile(
+        token,
+        fields,
+        foto: _fotoTerpilih,
+      );
+      Api.userAktif = user;
+      if (!mounted) return;
+
+      if (widget.editMode) {
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute<void>(builder: (_) => const Bottom()),
+          (_) => false,
+        );
+      }
+    } on ApiException catch (error) {
+      if (error.statusCode == 401) {
+        try {
+          await sessionService.clearSession();
+        } catch (_) {}
+        if (mounted) {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute<void>(builder: (_) => const Login()),
+            (_) => false,
+          );
+        }
+      } else if (mounted) {
+        _showMessage(error.message);
+      }
+    } catch (_) {
+      if (mounted) _showMessage('Profil gagal disimpan. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => _sedangMenyimpan = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 }

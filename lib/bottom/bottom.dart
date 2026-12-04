@@ -16,10 +16,12 @@ class Bottom extends StatefulWidget {
 class _BottomState extends State<Bottom> {
   // INDEX TAB NAVIGASI BAWAH
   int _pindah = 0;
+  int? _barangIdFokusPermintaan;
 
-  void _pindahPage(int index) {
+  void _pindahPage(int index, {int? barangIdFokus}) {
     setState(() {
       _pindah = index;
+      _barangIdFokusPermintaan = barangIdFokus;
     });
   }
 
@@ -27,17 +29,26 @@ class _BottomState extends State<Bottom> {
   Widget _halamanAktif() {
     switch (_pindah) {
       case 0:
-        return const HomePage();
+        return HomePage(
+          onOpenRequests: (barangId) =>
+              _pindahPage(2, barangIdFokus: barangId),
+        );
       case 1:
-        return const ExplorePage();
+        return ExplorePage(
+          onOpenRequests: (barangId) =>
+              _pindahPage(2, barangIdFokus: barangId),
+        );
       case 2:
-        return const RequestPage();
+        return RequestPage(barangIdFokus: _barangIdFokusPermintaan);
       case 3:
         return const ProfileSaya();
       case 4:
         return DonasiPage(onBack: () => _pindahPage(0));
       default:
-        return const HomePage();
+        return HomePage(
+          onOpenRequests: (barangId) =>
+              _pindahPage(2, barangIdFokus: barangId),
+        );
     }
   }
 

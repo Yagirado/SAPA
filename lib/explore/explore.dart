@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:sapa/api.dart';
+import 'package:sapa/services/permintaan_service.dart';
 import 'package:sapa/theme/app_colors.dart';
 
 class ExplorePage extends StatefulWidget {
-  const ExplorePage({super.key});
+  const ExplorePage({super.key, required this.onOpenRequests});
+
+  final ValueChanged<int> onOpenRequests;
 
   @override
   State<ExplorePage> createState() => _ExplorePageState();
@@ -312,6 +315,71 @@ class _ExplorePageState extends State<ExplorePage> {
         );
       },
     );
+  }
+
+  Future<void> _cekPermintaanDanMinta(Map barang) async {
+    final barangId = int.tryParse((barang['id'] ?? '').toString());
+    if (barangId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Data barang tidak valid. Coba muat ulang Jelajah.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    var loadingDialogTerbuka = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(color: AppColors.hijau),
+            ),
+            SizedBox(width: 16),
+            Text('Memeriksa permintaan...'),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final sudahDiminta = await sudahAdaPermintaanBarang(barangId);
+      if (!mounted) return;
+
+      Navigator.of(context, rootNavigator: true).pop();
+      loadingDialogTerbuka = false;
+      if (sudahDiminta) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Kamu sudah meminta barang ini. Permintaannya ditampilkan.',
+            ),
+          ),
+        );
+        widget.onOpenRequests(barangId);
+        return;
+      }
+
+      _tampilkanFormMinta(barang);
+    } catch (_) {
+      if (!mounted) return;
+      if (loadingDialogTerbuka) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal memeriksa permintaan. Coba lagi.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   // WIDGET CHIP FILTER CEPAT
@@ -697,7 +765,7 @@ class _ExplorePageState extends State<ExplorePage> {
                               ),
                               onPressed: barangMilikSendiri
                                   ? null
-                                  : () => _tampilkanFormMinta(item),
+                                  : () => _cekPermintaanDanMinta(item),
                               icon: Icon(
                                 barangMilikSendiri
                                     ? Icons.lock_outline

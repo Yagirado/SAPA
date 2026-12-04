@@ -1,11 +1,15 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:sapa/api.dart';
 import 'package:sapa/theme/app_colors.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class RequestPage extends StatefulWidget {
-  const RequestPage({super.key});
+  const RequestPage({super.key, this.barangIdFokus});
+
+  final int? barangIdFokus;
 
   @override
   State<RequestPage> createState() => _RequestPageState();
@@ -64,8 +68,12 @@ class _RequestPageState extends State<RequestPage> {
 
   // UPDATE PEMINTA: UBAH ALASAN DAN NOMOR WA
   void _editPermintaan(Map item) {
-    final alasanCtrl = TextEditingController(text: (item['alasan'] ?? '').toString());
-    final waCtrl = TextEditingController(text: (item['no_wa'] ?? '').toString());
+    final alasanCtrl = TextEditingController(
+      text: (item['alasan'] ?? '').toString(),
+    );
+    final waCtrl = TextEditingController(
+      text: (item['no_wa'] ?? '').toString(),
+    );
 
     showDialog(
       context: context,
@@ -91,7 +99,9 @@ class _RequestPageState extends State<RequestPage> {
                 TextField(
                   controller: alasanCtrl,
                   maxLines: 2,
-                  decoration: const InputDecoration(border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 const Text(
@@ -102,7 +112,9 @@ class _RequestPageState extends State<RequestPage> {
                 TextField(
                   controller: waCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ],
             ),
@@ -175,7 +187,9 @@ class _RequestPageState extends State<RequestPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(hasil['pesan'] ?? 'Status diperbarui'),
-          backgroundColor: statusBaru == 'Disetujui' ? AppColors.hijau : Colors.red,
+          backgroundColor: statusBaru == 'Disetujui'
+              ? AppColors.hijau
+              : Colors.red,
         ),
       );
     } catch (_) {
@@ -276,6 +290,55 @@ class _RequestPageState extends State<RequestPage> {
     );
   }
 
+  String? _nomorWhatsAppInternasional(String? nomorMentah) {
+    var nomor = (nomorMentah ?? '').replaceAll(RegExp(r'\D'), '');
+    if (nomor.startsWith('00')) {
+      nomor = nomor.substring(2);
+    } else if (nomor.startsWith('0')) {
+      nomor = '62${nomor.substring(1)}';
+    } else if (nomor.startsWith('8')) {
+      nomor = '62$nomor';
+    }
+
+    if (nomor.length < 10 || nomor.length > 15) return null;
+    return nomor;
+  }
+
+  Future<void> _bukaWhatsAppPemilik(Map item) async {
+    final nomor = _nomorWhatsAppInternasional(
+      item['no_wa_pemilik']?.toString(),
+    );
+    if (nomor == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nomor WhatsApp pemilik belum tersedia.')),
+      );
+      return;
+    }
+
+    final namaBarang = (item['nama_barang'] ?? 'barang').toString();
+    final uri = Uri.https('wa.me', '/$nomor', {
+      'text':
+          'Halo, saya mengajukan permintaan untuk $namaBarang. Apakah bisa kita koordinasi?',
+    });
+
+    try {
+      final berhasil = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!berhasil && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Tidak dapat membuka WhatsApp.')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tidak dapat membuka WhatsApp.')),
+      );
+    }
+  }
+
   // TAMPILAN TAB 1: PERMINTAAN SAYA (PEMINTA)
   Widget _tabPermintaanSaya() {
     if (_permintaanSaya.isEmpty) {
@@ -298,19 +361,36 @@ class _RequestPageState extends State<RequestPage> {
       );
     }
 
+    final permintaan = List.of(_permintaanSaya);
+    final barangIdFokus = widget.barangIdFokus;
+    if (barangIdFokus != null) {
+      permintaan.sort((a, b) {
+        final aFokus = a['barang_id']?.toString() == barangIdFokus.toString();
+        final bFokus = b['barang_id']?.toString() == barangIdFokus.toString();
+        if (aFokus == bFokus) return 0;
+        return aFokus ? -1 : 1;
+      });
+    }
+
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: _permintaanSaya.length,
+      itemCount: permintaan.length,
       itemBuilder: (context, index) {
-        final item = _permintaanSaya[index];
+        final item = permintaan[index];
+        final isFokus =
+            barangIdFokus != null &&
+            item['barang_id']?.toString() == barangIdFokus.toString();
         final status = (item['status'] ?? 'Menunggu').toString();
 
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: isFokus ? Colors.green.shade50 : Colors.white,
             borderRadius: BorderRadius.circular(12),
+            border: isFokus
+                ? Border.all(color: AppColors.hijau, width: 1.5)
+                : null,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,7 +401,10 @@ class _RequestPageState extends State<RequestPage> {
                   Expanded(
                     child: Text(
                       (item['nama_barang'] ?? '').toString(),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   _badgeStatus(status),
@@ -330,7 +413,11 @@ class _RequestPageState extends State<RequestPage> {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  const Icon(Icons.person_outline, size: 15, color: Colors.grey),
+                  const Icon(
+                    Icons.person_outline,
+                    size: 15,
+                    color: Colors.grey,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     'Pemilik: ${item['nama_donatur'] ?? '-'}',
@@ -347,7 +434,10 @@ class _RequestPageState extends State<RequestPage> {
                   Expanded(
                     child: Text(
                       (item['alasan'] ?? '').toString(),
-                      style: const TextStyle(fontSize: 13, color: Colors.black87),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.black87,
+                      ),
                     ),
                   ),
                 ],
@@ -363,6 +453,21 @@ class _RequestPageState extends State<RequestPage> {
                   ),
                 ],
               ),
+              if (status == 'Disetujui') ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF25D366),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => _bukaWhatsAppPemilik(item),
+                    icon: const Icon(Icons.chat),
+                    label: const Text('Chat via WhatsApp'),
+                  ),
+                ),
+              ],
               if (status == 'Menunggu') ...[
                 const Divider(height: 18),
                 Row(
@@ -370,7 +475,11 @@ class _RequestPageState extends State<RequestPage> {
                   children: [
                     TextButton.icon(
                       onPressed: () => _editPermintaan(item),
-                      icon: const Icon(Icons.edit, size: 16, color: AppColors.hijau),
+                      icon: const Icon(
+                        Icons.edit,
+                        size: 16,
+                        color: AppColors.hijau,
+                      ),
                       label: const Text(
                         'Ubah',
                         style: TextStyle(fontSize: 12, color: AppColors.hijau),
@@ -379,7 +488,11 @@ class _RequestPageState extends State<RequestPage> {
                     const SizedBox(width: 8),
                     TextButton.icon(
                       onPressed: () => _hapusPermintaan(item),
-                      icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: 16,
+                        color: Colors.red,
+                      ),
                       label: const Text(
                         'Batalkan',
                         style: TextStyle(fontSize: 12, color: Colors.red),
@@ -404,7 +517,11 @@ class _RequestPageState extends State<RequestPage> {
           Center(
             child: Column(
               children: [
-                Icon(Icons.mark_email_read_outlined, size: 64, color: Colors.grey),
+                Icon(
+                  Icons.mark_email_read_outlined,
+                  size: 64,
+                  color: Colors.grey,
+                ),
                 SizedBox(height: 12),
                 Text(
                   'Belum ada permintaan masuk untuk barangmu',
@@ -440,7 +557,10 @@ class _RequestPageState extends State<RequestPage> {
                   Expanded(
                     child: Text(
                       (item['nama_barang'] ?? '').toString(),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   _badgeStatus(status),
@@ -470,7 +590,10 @@ class _RequestPageState extends State<RequestPage> {
                   Expanded(
                     child: Text(
                       (item['alasan'] ?? '').toString(),
-                      style: const TextStyle(fontSize: 13, color: Colors.black87),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.black87,
+                      ),
                     ),
                   ),
                 ],

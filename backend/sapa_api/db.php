@@ -21,8 +21,9 @@ try {
     $db = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8mb4", $user, $pass);
     $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 } catch (PDOException $e) {
+    error_log('Database connection failed: ' . $e->getMessage());
     http_response_code(500);
-    echo json_encode(["sukses" => false, "pesan" => "Koneksi gagal: " . $e->getMessage()]);
+    echo json_encode(["sukses" => false, "pesan" => "Terjadi kesalahan pada server", "data" => null]);
     exit();
 }
 

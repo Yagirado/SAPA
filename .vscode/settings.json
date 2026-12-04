@@ -1,3 +1,10 @@
 {
-    "cmake.sourceDirectory": "C:/flutter/SAPA/linux"
+    "cmake.sourceDirectory": "C:/flutter/SAPA/linux",
+    "dart.env": {
+        "PUB_CACHE": "C:/PubCache"
+    },
+    "dart.flutterSdkPath": "C:/SDKFLU~1/flutter",
+    "terminal.integrated.env.windows": {
+        "PATH": "C:\\SDKFLU~1\\flutter\\bin;${env:PATH}"
+    }
 }

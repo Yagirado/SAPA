@@ -1,9 +1,8 @@
-import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:sapa/api.dart';
+import 'package:sapa/services/sapa_api_service.dart';
 import 'package:sapa/theme/app_colors.dart';
 
 class DonasiPage extends StatefulWidget {
@@ -29,6 +28,8 @@ class _DonasiPageState extends State<DonasiPage> {
   bool hariIni = false;
   bool titipPos = false;
   bool _loading = false;
+  bool _loadingKategori = true;
+  String? _errorKategori;
 
   // FOTO BARANG KOSONG SAAT PERTAMA DIBUKA
   XFile? _fileFoto;
@@ -37,13 +38,7 @@ class _DonasiPageState extends State<DonasiPage> {
   late String _lokasiKos;
   late String _areaKampus;
 
-  final List<String> kategori = [
-    'Perlengkapan',
-    'Peralatan',
-    'Elektronik',
-    'Furniture',
-    'Alat Tulis',
-  ];
+  List<Map<String, dynamic>> kategori = [];
 
   final List<String> daftarKondisi = [
     'Sangat Baik',
@@ -56,6 +51,27 @@ class _DonasiPageState extends State<DonasiPage> {
     super.initState();
     _lokasiKos = Api.lokasiUser;
     _areaKampus = 'Area Kampus ${Api.kampusUser}';
+    _ambilKategori();
+  }
+
+  Future<void> _ambilKategori() async {
+    setState(() {
+      _loadingKategori = true;
+      _errorKategori = null;
+    });
+    try {
+      final hasil = await sapaApi.listKategori();
+      if (!mounted) return;
+      setState(() {
+        kategori = hasil;
+        if (kategoriDipilih >= kategori.length) kategoriDipilih = 0;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorKategori = 'Gagal memuat kategori.');
+    } finally {
+      if (mounted) setState(() => _loadingKategori = false);
+    }
   }
 
   @override
@@ -238,6 +254,10 @@ class _DonasiPageState extends State<DonasiPage> {
       tampilNotif('Nama barang wajib diisi!', warna: Colors.red);
       return;
     }
+    if (kategori.isEmpty) {
+      tampilNotif('Kategori belum tersedia. Coba muat ulang halaman.', warna: Colors.red);
+      return;
+    }
 
     final List<String> waktuList = [];
     if (sore) waktuList.add('Sore Hari');
@@ -247,47 +267,33 @@ class _DonasiPageState extends State<DonasiPage> {
 
     setState(() => _loading = true);
     try {
-      final req = http.MultipartRequest(
-        'POST',
-        Uri.parse('${Api.baseUrl}/barang/create.php'),
+      final hasil = await sapaApi.createBarang(
+        fields: {
+          'user_id': Api.userId,
+          'donatur': Api.namaUser,
+          'nama_barang': namaController.text.trim(),
+          'kategori': kategori[kategoriDipilih]['nama_kategori'].toString(),
+          'kondisi': daftarKondisi[kondisiDipilih],
+          'cerita': ceritaController.text.trim().isEmpty
+              ? 'Barang masih layak pakai dan siap dihibahkan gratis.'
+              : ceritaController.text.trim(),
+          'lokasi': _lokasiKos,
+          'kampus': Api.kampusUser,
+          'jarak_km': '1.0',
+          'waktu_cod': waktuList.join(', '),
+          'catatan_cod': catatanController.text.trim(),
+        },
+        foto: _fileFoto!,
       );
-      req.fields['user_id'] = Api.userId;
-      req.fields['donatur'] = Api.namaUser;
-      req.fields['nama_barang'] = namaController.text.trim();
-      req.fields['kategori'] = kategori[kategoriDipilih];
-      req.fields['kondisi'] = daftarKondisi[kondisiDipilih];
-      req.fields['cerita'] = ceritaController.text.trim().isEmpty
-          ? 'Barang masih layak pakai dan siap dihibahkan gratis.'
-          : ceritaController.text.trim();
-      req.fields['lokasi'] = _lokasiKos;
-      req.fields['kampus'] = Api.kampusUser;
-      req.fields['jarak_km'] = '1.0';
-      req.fields['waktu_cod'] = waktuList.join(', ');
-      req.fields['catatan_cod'] = catatanController.text.trim();
-
-      req.files.add(
-        http.MultipartFile.fromBytes(
-          'image',
-          _bytesFoto!,
-          filename: _fileFoto!.name.isNotEmpty ? _fileFoto!.name : 'donasi.jpg',
-        ),
-      );
-
-      final streamed = await req.send();
-      final res = await http.Response.fromStream(streamed);
-      final hasil = jsonDecode(res.body);
 
       if (!mounted) return;
-      if (hasil['sukses'] == true) {
-        tampilNotif(hasil['pesan'] ?? 'Donasi barang berhasil dibagikan!');
-        // KEMBALI OTOMATIS KE HALAMAN UTAMA (BERANDA)
-        widget.onBack();
-      } else {
-        tampilNotif(hasil['pesan'] ?? 'Gagal membagikan donasi', warna: Colors.red);
-      }
+      tampilNotif(hasil['pesan'] ?? 'Donasi barang berhasil dibagikan!');
+      // HomePage dibuat ulang saat kembali sehingga daftar barang dimuat lagi.
+      widget.onBack();
     } catch (e) {
       if (!mounted) return;
-      tampilNotif('Gagal terhubung ke server Laragon', warna: Colors.red);
+      final pesan = e is ApiException ? e.message : 'Gagal terhubung ke server Laragon';
+      tampilNotif(pesan, warna: Colors.red);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -498,6 +504,21 @@ class _DonasiPageState extends State<DonasiPage> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  if (_loadingKategori)
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else if (_errorKategori != null)
+                    TextButton(
+                      onPressed: _ambilKategori,
+                      child: Text('Gagal memuat kategori. Coba lagi.'),
+                    )
+                  else
                   for (int i = 0; i < kategori.length; i++)
                     GestureDetector(
                       onTap: () => setState(() => kategoriDipilih = i),
@@ -509,7 +530,7 @@ class _DonasiPageState extends State<DonasiPage> {
                           borderRadius: BorderRadius.circular(30),
                         ),
                         child: Text(
-                          kategori[i],
+                          kategori[i]['nama_kategori'].toString(),
                           style: TextStyle(
                             color: kategoriDipilih == i ? Colors.white : Colors.black87,
                             fontWeight: FontWeight.w600,

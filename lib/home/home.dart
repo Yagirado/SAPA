@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:sapa/api.dart';
-import 'package:sapa/item/item.dart';
+import 'package:sapa/home/kategori_barang.dart';
 import 'package:sapa/theme/app_colors.dart';
 import 'package:sapa/widgets/profile_avatar.dart';
 
@@ -18,13 +18,48 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   List<Map<String, dynamic>> _daftarBarang = [];
+  List<Map<String, dynamic>> _daftarKategori = [];
   bool _loading = true;
   String? _error;
+  bool _loadingKategori = true;
+  String? _errorKategori;
 
   @override
   void initState() {
     super.initState();
-    _ambilBarangTerbaru();
+    _muatBeranda();
+  }
+
+  Future<void> _muatBeranda() async {
+    await Future.wait([_ambilBarangTerbaru(), _ambilKategori()]);
+  }
+
+  Future<void> _ambilKategori() async {
+    setState(() {
+      _loadingKategori = true;
+      _errorKategori = null;
+    });
+    try {
+      final response = await http.get(
+        Uri.parse('${Api.baseUrl}/kategori/list.php'),
+      );
+      if (response.statusCode != 200) {
+        throw Exception('HTTP ${response.statusCode}');
+      }
+      final data = jsonDecode(response.body);
+      if (data is! List) throw const FormatException('Format kategori tidak valid');
+      final kategori = data
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      if (!mounted) return;
+      setState(() => _daftarKategori = kategori);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorKategori = 'Gagal memuat kategori. Periksa koneksi server.');
+    } finally {
+      if (mounted) setState(() => _loadingKategori = false);
+    }
   }
 
   Future<void> _ambilBarangTerbaru() async {
@@ -32,18 +67,11 @@ class _HomePageState extends State<HomePage> {
       _loading = true;
       _error = null;
     });
-
     try {
-      final response = await http.get(
-        Uri.parse('${Api.baseUrl}/barang/list.php'),
-      );
-      if (response.statusCode != 200) {
-        throw Exception('HTTP ${response.statusCode}');
-      }
-
+      final response = await http.get(Uri.parse('${Api.baseUrl}/barang/list.php'));
+      if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
       final data = jsonDecode(response.body);
       if (data is! List) throw const FormatException('Format daftar barang tidak valid');
-
       final barang = data
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
@@ -64,144 +92,75 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _buatKategori(IconData ikon, String nama) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: Column(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: AppColors.latarInput,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Icon(ikon, color: AppColors.hijau, size: 26),
-          ),
-          const SizedBox(height: 6),
-          Text(nama, style: const TextStyle(fontSize: 11)),
-        ],
+  IconData _ikonKategori(String nama) {
+    const ikon = <String, IconData>{
+      'chair_outlined': Icons.chair_outlined,
+      'soup_kitchen_outlined': Icons.soup_kitchen_outlined,
+      'devices_other_outlined': Icons.devices_other_outlined,
+      'bed_outlined': Icons.bed_outlined,
+      'edit_note_outlined': Icons.edit_note_outlined,
+      'category': Icons.category_outlined,
+    };
+    return ikon[nama] ?? Icons.category_outlined;
+  }
+
+  Widget _daftarKategoriWidget() {
+    if (_loadingKategori) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(child: CircularProgressIndicator(color: AppColors.hijau)),
+      );
+    }
+    if (_errorKategori != null) {
+      return Row(children: [
+        Expanded(child: Text(_errorKategori!, style: const TextStyle(color: Colors.grey))),
+        TextButton(onPressed: _ambilKategori, child: const Text('Coba lagi')),
+      ]);
+    }
+    return Row(
+      children: _daftarKategori.map((item) {
+        final nama = (item['nama_kategori'] ?? '').toString();
+        return _buatKategori(
+          _ikonKategori((item['ikon'] ?? 'category').toString()),
+          nama,
+          () => _bukaKategori(nama),
+        );
+      }).toList(),
+    );
+  }
+
+  void _bukaKategori(String nama) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => KategoriBarangPage(
+          namaKategori: nama,
+          onOpenRequests: widget.onOpenRequests,
+        ),
       ),
     );
   }
 
-  Widget _kartuBarang(Map<String, dynamic> barang) {
-    final id = int.tryParse((barang['id'] ?? '').toString());
-    final nama = (barang['nama_barang'] ?? 'Barang').toString();
-    final gambar = (barang['gambar'] ?? '').toString();
-    final lokasi = (barang['lokasi'] ?? '-').toString();
-    final jarak = (barang['jarak_km'] ?? '1.0').toString();
-    final kondisi = (barang['kondisi'] ?? 'Layak Pakai').toString();
-    final donatur = (barang['donatur'] ?? 'Mahasiswa SAPA').toString();
-    final cerita = (barang['cerita'] ?? 'Tidak ada deskripsi barang.').toString();
-
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: gambarServer(gambar, lebar: 80, tinggi: 80),
+  Widget _buatKategori(IconData ikon, String nama, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 12),
+        child: Column(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppColors.latarInput,
+                borderRadius: BorderRadius.circular(16),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      nama,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(Icons.location_on, size: 14, color: Colors.grey),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            '$lokasi ($jarak km)',
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Icon(Icons.person, size: 14, color: Colors.grey),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            donatur,
-                            style: const TextStyle(fontSize: 12, color: Colors.grey),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.green.shade50,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        kondisi,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.hijau,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 40,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.hijau,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: id == null
-                  ? null
-                  : () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => DetailPage(
-                            onOpenRequests: widget.onOpenRequests,
-                            barangId: id,
-                            gambar: gambar,
-                            judul: nama,
-                            lokasi: lokasi,
-                            jarak: '$jarak km dari Kampus UNSIKA',
-                            kondisi: kondisi,
-                            cerita: cerita,
-                            donatur: donatur,
-                          ),
-                        ),
-                      ),
-              child: const Text('Lihat Detail'),
+              child: Icon(ikon, color: AppColors.hijau, size: 26),
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(nama, style: const TextStyle(fontSize: 11)),
+          ],
+        ),
       ),
     );
   }
@@ -229,7 +188,14 @@ class _HomePageState extends State<HomePage> {
         child: Center(child: Text('Belum ada barang tersedia.', style: TextStyle(color: Colors.grey))),
       );
     }
-    return Column(children: _daftarBarang.map(_kartuBarang).toList());
+    return Column(
+      children: _daftarBarang
+          .map((barang) => KartuBarang(
+                barang: barang,
+                onOpenRequests: widget.onOpenRequests,
+              ))
+          .toList(),
+    );
   }
 
   @override
@@ -252,7 +218,7 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _ambilBarangTerbaru,
+        onRefresh: _muatBeranda,
         color: AppColors.hijau,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -276,15 +242,7 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 12),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _buatKategori(Icons.chair_outlined, 'Perlengkapan'),
-                    _buatKategori(Icons.soup_kitchen_outlined, 'Peralatan'),
-                    _buatKategori(Icons.devices_other_outlined, 'Elektronik'),
-                    _buatKategori(Icons.bed_outlined, 'Furniture'),
-                    _buatKategori(Icons.edit_note_outlined, 'Alat Tulis'),
-                  ],
-                ),
+                child: _daftarKategoriWidget(),
               ),
               const SizedBox(height: 24),
               const Text(

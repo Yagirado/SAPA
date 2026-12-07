@@ -30,6 +30,90 @@ class SapaApiService {
 
   Uri _endpoint(String path) => Uri.parse('${Api.baseUrl}/$path');
 
+  Future<List<Map<String, dynamic>>> listBarang({String? kategori}) async {
+    try {
+      final endpoint = _endpoint('barang/list.php');
+      final uri = kategori == null
+          ? endpoint
+          : endpoint.replace(queryParameters: {'kategori': kategori});
+      final response = await _client.get(uri).timeout(_timeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(response.statusCode, 'Gagal memuat barang');
+      }
+      final data = jsonDecode(response.body);
+      if (data is! List) {
+        throw ApiException(response.statusCode, 'Format daftar barang tidak valid');
+      }
+      return data
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiException(null, 'Koneksi ke server timeout');
+    } catch (_) {
+      throw const ApiException(null, 'Tidak dapat memuat barang');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listKategori() async {
+    try {
+      final response = await _client.get(_endpoint('kategori/list.php'));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(response.statusCode, 'Gagal memuat kategori');
+      }
+      final data = jsonDecode(response.body);
+      if (data is! List) {
+        throw ApiException(response.statusCode, 'Format kategori tidak valid');
+      }
+      return data
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw const ApiException(null, 'Tidak dapat memuat kategori');
+    }
+  }
+
+  Future<Map<String, dynamic>> createBarang({
+    required Map<String, String> fields,
+    required XFile foto,
+  }) async {
+    try {
+      final request = http.MultipartRequest('POST', _endpoint('barang/create.php'))
+        ..fields.addAll(fields);
+      request.files.add(http.MultipartFile.fromBytes(
+        'image',
+        await foto.readAsBytes(),
+        filename: foto.name.isNotEmpty ? foto.name : 'donasi.jpg',
+      ));
+      final streamed = await _client.send(request).timeout(_timeout);
+      final response = await http.Response.fromStream(streamed);
+      final data = jsonDecode(response.body);
+      if (data is! Map<String, dynamic>) {
+        throw ApiException(response.statusCode, 'Format respons server tidak valid');
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300 ||
+          data['sukses'] != true) {
+        final pesan = data['pesan'];
+        throw ApiException(
+          response.statusCode,
+          pesan is String ? pesan : 'Gagal membagikan donasi',
+        );
+      }
+      return data;
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiException(null, 'Koneksi ke server timeout');
+    } catch (_) {
+      throw const ApiException(null, 'Tidak dapat mengirim donasi ke server');
+    }
+  }
+
   Future<void> register({
     required String nama,
     required String email,
